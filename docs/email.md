@@ -30,6 +30,16 @@ case email.Permanent: // 地址无效、域名未验证、密钥错误，重试�
 
 adapter 只负责投递，不改内容：`Outbound` 里的主题、正文都由项目渲染好。`email.Code(err)` 返回 `http_429`、`smtp_550` 这类可以写进日志的短代码，不含正文和密钥。
 
+### 服务商端的模板
+
+`Outbound.Template`（可选）引用存在服务商那里的模板。目前只有 Resend adapter 支持，其他 provider（包括 `Log`）忽略它，照常发 `Text` / `HTML`，所以这两个字段仍然要填。
+
+```go
+Template: &email.Template{ID: "login-code-zh", Variables: map[string]string{"CODE": "123456"}}, // ID 或 alias
+```
+
+Resend 的规则：模板必须已经**发布**，草稿不能发；变量要给全；`From`、`Subject`、`ReplyTo` 以代码里的为准，不用模板里的。模板被删掉或变量对不上时发送会被拒绝，不能丢的邮件可以在 `Classify(err) == email.Permanent` 时去掉 `Template` 再发一次。
+
 直接 `Send` 只适合不怕丢的邮件。验证码、重置密码这类和业务数据一起产生的邮件，用 outbox。
 
 ## 在项目里按配置选 provider

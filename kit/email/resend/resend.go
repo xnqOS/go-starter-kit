@@ -57,15 +57,21 @@ type tag struct {
 	Value string `json:"value"`
 }
 
+type template struct {
+	ID        string            `json:"id"`
+	Variables map[string]string `json:"variables,omitempty"`
+}
+
 type request struct {
-	From    string            `json:"from"`
-	To      []string          `json:"to"`
-	Subject string            `json:"subject"`
-	Text    string            `json:"text"`
-	HTML    string            `json:"html,omitempty"`
-	ReplyTo []string          `json:"reply_to,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Tags    []tag             `json:"tags,omitempty"`
+	From     string            `json:"from"`
+	To       []string          `json:"to"`
+	Subject  string            `json:"subject"`
+	Text     *string           `json:"text,omitempty"` // nil only with Template
+	HTML     string            `json:"html,omitempty"`
+	ReplyTo  []string          `json:"reply_to,omitempty"`
+	Template *template         `json:"template,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	Tags     []tag             `json:"tags,omitempty"`
 }
 
 // Resend only accepts tag names and values made of these characters.
@@ -75,7 +81,14 @@ func (p *Provider) Send(ctx context.Context, m email.Outbound) (email.Result, er
 	if m.From.Address == "" || m.To.Address == "" || m.ValidateHeaders() != nil {
 		return email.Result{}, email.Failed(email.Permanent, "invalid_headers", errors.New("invalid email headers"))
 	}
-	body := request{From: format(m.From), To: []string{format(m.To)}, Subject: m.Subject, Text: m.Text, HTML: m.HTML, Headers: m.Headers}
+	body := request{From: format(m.From), To: []string{format(m.To)}, Subject: m.Subject, Headers: m.Headers}
+	if m.Template != nil {
+		// Resend rejects a template together with a body. The template must be
+		// published; From, Subject and ReplyTo override the ones stored in it.
+		body.Template = &template{m.Template.ID, m.Template.Variables}
+	} else {
+		body.Text, body.HTML = &m.Text, m.HTML
+	}
 	if m.ReplyTo != nil {
 		body.ReplyTo = []string{format(*m.ReplyTo)}
 	}
