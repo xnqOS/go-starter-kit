@@ -28,13 +28,26 @@ type Outbound struct {
 	To      mail.Address
 	Subject string
 	Text    string
-	HTML    string            // optional; sent as multipart/alternative with Text
-	Headers map[string]string // optional extra headers, e.g. List-Unsubscribe
+	HTML    string // optional; sent as multipart/alternative with Text
+	// Template is optional. Adapters that know provider-side templates send it
+	// in place of Text and HTML; the others ignore it and send Text and HTML,
+	// so those must always be filled in.
+	// Before queueing templates in an outbox, upgrade every worker: an older
+	// one sends Text under the same IdempotencyKey, which Resend refuses if an
+	// attempt with the template got through. Drain them before a rollback.
+	Template *Template
+	Headers  map[string]string // optional extra headers, e.g. List-Unsubscribe
 	// IdempotencyKey is passed to providers that support one.
 	IdempotencyKey string
 	// Tags are opaque labels (for example kind and outbox_id) for providers that
 	// echo them back in webhooks. Adapters that cannot send them drop them.
 	Tags map[string]string
+}
+
+// Template names a message body stored at the provider.
+type Template struct {
+	ID        string // the provider's ID or alias
+	Variables map[string]string
 }
 
 // Result is what a provider tells us about an accepted message.

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,11 +39,11 @@ func TestContract(t *testing.T) {
 		Idempotent: true,
 		Decode: func(t *testing.T, r *http.Request, body []byte) emailtest.Received {
 			var req request
-			if err := json.Unmarshal(body, &req); err != nil || len(req.To) != 1 {
+			if err := json.Unmarshal(body, &req); err != nil || len(req.To) != 1 || req.Text == nil {
 				t.Errorf("bad Resend request: %v", err)
 				return emailtest.Received{}
 			}
-			out := emailtest.Received{Subject: req.Subject, Text: req.Text, HTML: req.HTML, Headers: req.Headers, Tags: map[string]string{},
+			out := emailtest.Received{Subject: req.Subject, Text: *req.Text, HTML: req.HTML, Headers: req.Headers, Tags: map[string]string{},
 				IdempotencyKey: r.Header.Get("Idempotency-Key"), Authorization: r.Header.Get("Authorization")}
 			out.From, out.FromName = address(t, req.From)
 			out.To, out.ToName = address(t, req.To[0])
@@ -75,6 +76,31 @@ func TestConcurrentIdempotentRequestIsRetryable(t *testing.T) {
 	_, err := p.Send(t.Context(), email.Outbound{From: mail.Address{Address: "a@example.com"}, To: mail.Address{Address: "b@example.com"}, Subject: "s", IdempotencyKey: "k1"})
 	if email.Classify(err) != email.Retryable {
 		t.Fatalf("concurrent idempotent request: %v", err)
+	}
+}
+
+func TestTemplateReplacesTheBody(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = nil
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		fmt.Fprint(w, `{"id":"x"}`)
+	}))
+	defer server.Close()
+	p := New(Config{APIKey: "k"}).WithBaseURL(server.URL)
+	m := email.Outbound{From: mail.Address{Address: "a@example.com"}, To: mail.Address{Address: "b@example.com"}, Subject: "s", Text: "t", HTML: "h",
+		Template: &email.Template{ID: "login-code", Variables: map[string]string{"CODE": "1234"}}}
+	if _, err := p.Send(t.Context(), m); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"from": "a@example.com", "to": []any{"b@example.com"}, "subject": "s",
+		"template": map[string]any{"id": "login-code", "variables": map[string]any{"CODE": "1234"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("with a template: %v", got)
+	}
+	m.Template = nil
+	if _, err := p.Send(t.Context(), m); err != nil || got["text"] != "t" || got["html"] != "h" || got["template"] != nil {
+		t.Fatalf("without a template: %v, err %v", got, err)
 	}
 }
 
