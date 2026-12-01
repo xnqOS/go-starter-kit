@@ -38,7 +38,13 @@ adapter 只负责投递，不改内容：`Outbound` 里的主题、正文都由�
 Template: &email.Template{ID: "login-code-zh", Variables: map[string]string{"CODE": "123456"}}, // ID 或 alias
 ```
 
-Resend 的规则：模板必须已经**发布**，草稿不能发；变量要给全；`From`、`Subject`、`ReplyTo` 以代码里的为准，不用模板里的。模板被删掉或变量对不上时发送会被拒绝，不能丢的邮件可以在 `Classify(err) == email.Permanent` 时去掉 `Template` 再发一次。
+Resend 的规则：模板必须已经**发布**，草稿不能发；变量要给全；`From`、`Subject`、`ReplyTo` 以代码里的为准，不用模板里的。模板不存在返回 404，是草稿返回 422（2026-12 实测），都归为 `Permanent`。
+
+**直接 `Send` 时的兜底：** 不能丢的邮件，在 `Classify(err) == email.Permanent` 时去掉 `Template` 再发一次。填了 `IdempotencyKey` 的话，这一次要换新的：Resend 拒绝同一个 key 配不同的内容（409）；第一次已被明确拒绝，换 key 不会重复投递。
+
+**outbox 没有这个兜底：** `Permanent` 失败直接变成 `dead` 并清掉正文，模板被删或没发布时，排队的邮件会丢。丢了就没法登录的邮件不要在 outbox 里用模板：要么不填 `Template`，要么直接 `Send` 并自己兜底。
+
+**outbox 的升级和回退：** 不认识 `Template` 的旧 worker 会用同一个 key 改发 `Text`。如果新 worker 之前那次的结果不确定，Resend 会回 409，已经送达的邮件可能被记成 `dead`。所以先把所有 worker 升级完，再开始排带模板的邮件；回退前先停止排队，并等带模板的行全部处理完。
 
 直接 `Send` 只适合不怕丢的邮件。验证码、重置密码这类和业务数据一起产生的邮件，用 outbox。
 

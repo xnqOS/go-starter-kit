@@ -32,6 +32,9 @@ type Outbound struct {
 	// Template is optional. Adapters that know provider-side templates send it
 	// in place of Text and HTML; the others ignore it and send Text and HTML,
 	// so those must always be filled in.
+	// Before queueing templates in an outbox, upgrade every worker: an older
+	// one sends Text under the same IdempotencyKey, which Resend refuses if an
+	// attempt with the template got through. Drain them before a rollback.
 	Template *Template
 	Headers  map[string]string // optional extra headers, e.g. List-Unsubscribe
 	// IdempotencyKey is passed to providers that support one.
